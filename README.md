@@ -122,34 +122,23 @@ no checkpoint and no dataset.
 
 ### Model weights are not in the repository
 
-**Live Camera** and **Video Upload** modes need the trained checkpoint of the
-hybrid model (variant `hybrid_s`, 6 classes). The file is 79 MB, so it is not
-committed (`*.pt` and `runs/` are ignored by `.gitignore`).
+**Live Camera** and **Video Upload** modes need the trained checkpoint
+`runs/phase1_hybrid_s/best.pt`. That file is large, so it is not committed
+(`*.pt` is ignored by `.gitignore`).
 
-Save the downloaded file as:
+- If the file is missing, the inference worker starts with untrained weights and
+  finds nothing. It then falls back to the pretrained **YOLOv8** model
+  (`yolov8n.pt`, downloaded by Ultralytics on first use).
+- If YOLOv8 also finds nothing, the backend sends simulated frames.
+
+Put the checkpoint here:
 
 ```text
 runs/phase1_hybrid_s/best.pt
 ```
 
-**Download the checkpoint:**
-<https://drive.google.com/file/d/15LHF8GS0gO2KEF3cr9F7c7waZZp42rVs/view?usp=sharing>
-
-Open the link in a browser and download the file. Anyone with the link can open
-it, and no sign-in is needed. Or download it with curl:
-
-```bash
-mkdir -p runs/phase1_hybrid_s
-curl -L -o runs/phase1_hybrid_s/best.pt "https://drive.usercontent.google.com/download?id=15LHF8GS0gO2KEF3cr9F7c7waZZp42rVs&export=download&confirm=t"
-```
-
-The file should be about 79 MB. If it is smaller, the download failed.
-
-**Without the file:** the inference worker starts with untrained weights and
-finds nothing. It then falls back to the pretrained **YOLOv8** model
-(`yolov8n.pt`, downloaded by Ultralytics on first use). If YOLOv8 also finds
-nothing, the backend sends simulated frames. Simulator mode always works and
-needs no weights.
+<!-- TODO(author): paste the checkpoint download link on the next line. -->
+**Checkpoint download link:** _TODO — add link here (not yet published)._
 
 ### Run the tests
 
@@ -165,9 +154,9 @@ dataset.
 
 ## Results
 
-Measured on the merged Phase-1 detection set (KITTI + GTSDB). Only the
-**Hybrid-S** row is filled. I measured it on one machine. Every other cell is
-**TBD** — those runs are not done yet.
+Measured on the merged Phase-1 detection set (IDD + KITTI, plus DAWN for the
+weather split). Every cell is **TBD** — no run numbers are stored in this
+repository yet.
 
 ### Detection quality and speed
 
@@ -176,25 +165,9 @@ Measured on the merged Phase-1 detection set (KITTI + GTSDB). Only the
 | Pure CNN baseline (YOLOv8) | 0 | TBD | TBD | TBD | TBD | TBD |
 | CNN baseline (same backbone/head) | 0 | TBD | TBD | TBD | TBD | TBD |
 | Hybrid-N | 1 | TBD | TBD | TBD | TBD | TBD |
-| Hybrid-S | 2 | 20.57 | 0.0000 | 0.0000 | 0.7 | 20.5 |
+| Hybrid-S | 2 | TBD | TBD | TBD | TBD | TBD |
 | Hybrid-M | 4 | TBD | TBD | TBD | TBD | TBD |
 | RT-DETR baseline | – | TBD | TBD | TBD | TBD | TBD |
-
-**How these numbers were measured:**
-
-- **Params, FPS:** `python scripts/benchmark_fps.py --variant hybrid_s --weights runs/phase1_hybrid_s/best.pt`.
-  Batch size 1, 640×640 input, FP32, 100 timed runs after 10 warm-up runs.
-  GPU = NVIDIA GeForce RTX 4060 Laptop GPU. CPU = the same laptop, with
-  `CUDA_VISIBLE_DEVICES=-1`.
-- **mAP:** `python scripts/val_phase1.py --data_root ./data/phase1_yolo/merged --weights runs/phase1_hybrid_s/best.pt --variant hybrid_s`.
-  1631 validation images, confidence 0.25, IoU 0.45, batch size 16.
-  This is the number you get from `val_phase1.py` on this local dataset.
-
-> **Note on the mAP cells:** they are `0.0000` because the checkpoint gave no
-> detection above confidence 0.25 on this validation split. The best class score
-> in the whole image was about 0.025, and its boxes did not overlap the real
-> objects. So this checkpoint does not detect the six Phase-1 classes yet. Treat
-> it as a placeholder, not as a trained detector.
 
 ### Ablation rows
 
