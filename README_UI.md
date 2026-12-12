@@ -6,22 +6,22 @@
 
 ## Overview
 
-A production-grade **Real-Time ADAS Perception & Telemetry Web Application** for the
-**Hybrid CNN–Vision Transformer** capstone project. The UI operates in three input modes:
+A **Real-Time ADAS Perception & Telemetry Web Application** for the
+**Hybrid CNN–Vision Transformer** capstone project. The UI runs in three input modes:
 
 | Mode | Description |
 |------|-------------|
-| **Live Simulator** | Built-in road simulator generating realistic detections at 30+ FPS — no GPU or camera needed |
-| **Live Camera** | Webcam / dashcam feed via `getUserMedia`, frames sent to the Python backend for real inference |
-| **Upload Video** | Drag-and-drop any dashcam video (`.mp4`, `.webm`, `.mov`) with full playback controls |
+| **Simulator** | Built-in road simulator that makes deterministic detections in the browser at 30+ FPS — no GPU, no camera and no backend needed |
+| **Live Camera** | Webcam / dashcam feed via `getUserMedia`, JPEG frames sent to the Spring Boot backend for real inference |
+| **Upload Video** | Drag-and-drop any dashcam video (`.mp4`, `.webm`, `.mov`) with playback controls |
 
 ---
 
 ## Quick Start
 
-### 1. Frontend (React + Vite)
+### 1. Frontend (React + Vite, port 5173)
 
-```powershell
+```bash
 cd frontend
 npm install
 npm run dev
@@ -29,24 +29,59 @@ npm run dev
 
 Open **http://localhost:5173** in your browser.
 
-### 2. Backend (Spring Boot WebSocket + Hybrid CNN-Transformer Model)
+### 2. Backend (Spring Boot 3.3, port 8000)
 
-```powershell
-# From the repository root (uses the included portable Maven):
-npm run backend
-```
-
-Or directly from `backend/`:
-
-```powershell
+```bash
 cd backend
-..\.tools\apache-maven-3.9.9\bin\mvn.cmd spring-boot:run
+./mvnw spring-boot:run        # macOS / Linux
+mvnw.cmd spring-boot:run      # Windows
 ```
 
-The Spring Boot server runs on port **8000**, exposes the WebSocket endpoint at `ws://localhost:8000/ws/infer`, and automatically launches the Python `HybridADASModel` inference worker (`scripts/inference_worker.py` with `runs/phase1_hybrid_s/best.pt`) to process live Camera and Video frames.
-Health check: `http://localhost:8000/health`.
+Or from the repository root, with Maven on your `PATH`: `npm run backend`.
 
-> **Note:** The frontend works fully standalone in Simulator mode. The Spring Boot backend is used for live Camera/Video mode with real `HybridADASModel` inference (and optional MongoDB telemetry persistence at `mongodb://localhost:27017/adas_capstone`).
+The Spring Boot server listens on port **8000**, serves the WebSocket at
+`ws://localhost:8000/ws/infer`, and starts the Python inference worker
+(`scripts/inference_worker.py`, model weights `runs/phase1_hybrid_s/best.pt`)
+as a child process. Health check: `http://localhost:8000/health`.
+
+**Requirements:** Java 17 and Maven 3.9 (or the committed `backend/mvnw` wrapper).
+MongoDB is optional — it stores telemetry sessions at
+`mongodb://localhost:27017/adas_capstone`. If MongoDB is down the backend keeps
+working; it just does not save sessions.
+
+> **Note:** The frontend works fully standalone in Simulator mode. The backend is
+> only needed for live Camera and Video mode.
+>
+> **Checkpoint:** `runs/phase1_hybrid_s/best.pt` is not in the repository. Without
+> it the worker starts untrained, so detections are empty and the worker falls
+> back to the pretrained YOLOv8 model (`yolov8n.pt`). If that also finds nothing,
+> the backend sends simulated frames.
+
+---
+
+## How Browser and Backend Talk
+
+The Vite dev server proxies these paths to `127.0.0.1:8000` (see
+`frontend/vite.config.ts`):
+
+| Path | Type | Target |
+|------|------|--------|
+| `/ws/infer` | WebSocket | `ws://127.0.0.1:8000` (live Camera and Video mode) |
+| `/health` | HTTP | `http://127.0.0.1:8000` |
+| `/api` | HTTP | `http://127.0.0.1:8000` |
+
+WebSocket protocol (`backend/.../websocket/InferenceWebSocketHandler.java`):
+
+1. Server sends `{"type":"status","model_ready":true|false}` on connect.
+2. Client sends a JSON text message to set options:
+   `{"type":"config","model_variant":"...","precision":"FP32","conf_threshold":0.25,"weather_override":null}`.
+   The server answers `{"type":"config_ack","status":"ok"}`.
+3. Client sends each camera or video frame as a binary JPEG message.
+4. Server sends one `FrameInferencePayload` JSON per frame. Frames that arrive
+   while a previous frame is still in flight are dropped, to avoid lag.
+
+The backend forwards each frame to the Python worker over stdin/stdout JSON lines
+(`backend/.../service/ModelInferenceService.java`).
 
 ---
 
@@ -54,40 +89,52 @@ Health check: `http://localhost:8000/health`.
 
 - **Frontend:** React 18 + TypeScript + Vite + Tailwind CSS + Lucide React + Recharts
 - **Rendering:** HTML5 Canvas overlay via `requestAnimationFrame` (outside React state)
-- **Backend:** Java 17+ / Spring Boot 3.3 + MongoDB + WebSocket bridge to PyTorch `hybrid_s` worker
+- **Backend:** Java 17 / Spring Boot 3.3.5 + Spring WebSocket + Spring Data MongoDB
+- **Inference:** PyTorch `HybridADASModel` in `scripts/inference_worker.py`
 
 ---
 
 ## Project Structure
 
-```
+```text
 frontend/
 ├── index.html
 ├── package.json
 ├── tailwind.config.js
-├── vite.config.ts
+├── vite.config.ts                  # dev server + proxy to :8000
 ├── tsconfig.json
 └── src/
-    ├── main.tsx                     # Entry point
-    ├── App.tsx                      # Root layout
-    ├── index.css                    # Tailwind entry
-    ├── types/adas.ts                # TypeScript contract (FrameInferencePayload)
+    ├── main.tsx                    # Entry point
+    ├── App.tsx                     # Root layout
+    ├── index.css                   # Tailwind entry
+    ├── types/adas.ts               # TypeScript contract (FrameInferencePayload)
     ├── engine/
-    │   ├── simulator.ts             # Deterministic ADAS simulator (5 scenarios)
-    │   └── canvasRenderer.ts        # High-FPS canvas drawing functions
+    │   ├── simulator.ts            # Deterministic ADAS simulator (5 scenarios)
+    │   └── canvasRenderer.ts       # High-FPS canvas drawing functions
     ├── hooks/
-    │   └── useAdasStream.ts         # Unified stream manager (sim / WS / video)
+    │   └── useAdasStream.ts        # Unified stream manager (sim / WS / video)
     └── components/
-        ├── TopBar.tsx               # Controls: mode, model, precision, weather
-        ├── ViewportHUD.tsx           # Canvas viewport + overlays
-        ├── BEVRadar.tsx              # Bird's-eye-view spatial radar
-        ├── TelemetrySidebar.tsx      # Telemetry cards (ego, threat, latency, objects)
-        └── BottomDock.tsx            # Tabs: video controls, terminal log, ablation
+        ├── TopBar.tsx              # Controls: mode, model, precision, weather
+        ├── HudSelect.tsx           # Custom dropdown used by TopBar
+        ├── ViewportHUD.tsx         # Canvas viewport + overlays
+        ├── BEVRadar.tsx            # Bird's-eye-view spatial radar
+        ├── TelemetrySidebar.tsx    # Telemetry cards (ego, threat, latency, objects)
+        └── BottomDock.tsx          # Tabs: video controls, terminal log, ablation
 
 backend/
-├── __init__.py
-├── ws_server.py                     # FastAPI WebSocket server
-└── requirements-ui.txt              # Python dependencies
+├── pom.xml                         # Spring Boot 3.3.5, Java 17
+├── mvnw, mvnw.cmd                  # Maven wrapper
+├── .mvn/wrapper/                   # Wrapper config
+└── src/main/
+    ├── java/com/adas/capstone/
+    │   ├── AdasCapstoneApplication.java
+    │   ├── config/                 # CorsConfig, WebSocketConfig
+    │   ├── controller/             # HealthController, TelemetryController
+    │   ├── model/                  # FrameInferencePayload, TrackedObject, LaneLine, ...
+    │   ├── repository/             # MongoDB repositories
+    │   ├── service/                # ModelInferenceService, SimulatorService, TelemetryService
+    │   └── websocket/              # InferenceWebSocketHandler (/ws/infer)
+    └── resources/application.properties
 ```
 
 ---
@@ -104,17 +151,19 @@ backend/
 
 ---
 
-## WebSocket Data Contract
+## Data Contract
 
-The frontend and backend communicate via the `FrameInferencePayload` interface.
-See [`frontend/src/types/adas.ts`](frontend/src/types/adas.ts) for the full TypeScript definition.
+The backend sends one `FrameInferencePayload` per frame. The full TypeScript
+definition is in [`frontend/src/types/adas.ts`](frontend/src/types/adas.ts);
+the Java class is `backend/.../model/FrameInferencePayload.java`.
 
 Key fields:
 - `objects[]` — Tracked detections with bbox, distance, TTC, risk level, trajectory
 - `lanes[]` — Lane line splines with marking type classification
 - `drivable_area_polygon_norm` — Road surface polygon
 - `emergency_brake_warning` — Boolean trigger for the brake banner
-- `latency_ms` — Per-stage pipeline timing breakdown
+- `latency_ms` — Per-stage pipeline timing breakdown (`preprocess`, `backbone`, `transformer_neck`, `tracker`, `telemetry`, `total`)
+- `fps`, `weather`, `alerts[]`
 
 ---
 

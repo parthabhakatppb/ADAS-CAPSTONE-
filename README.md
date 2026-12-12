@@ -56,21 +56,141 @@ A full-stack **Advanced Driver Assistance System (ADAS)** for **monocular road p
 
 ---
 
-## Quick Start
+## Setup (from a fresh clone)
 
-### 1. Start the Spring Boot Backend (Port 8000)
-```powershell
-npm run backend
+### What you need
+
+| Tool | Version | Needed for |
+|------|---------|------------|
+| Python | 3.10 or newer (tested on 3.12) | detector, training, tests |
+| Node.js | 18 or newer (with npm) | React frontend |
+| Java JDK | **17** | Spring Boot backend |
+| Maven | 3.9 or newer | backend build (or use `backend/mvnw`) |
+| MongoDB | any recent version | optional: saves telemetry sessions |
+
+### 1. Get the code
+
+```bash
+git clone https://github.com/parthabhakatppb/ADAS-CAPSTONE-.git
+cd ADAS-CAPSTONE-
 ```
-*(Or `cd backend && ..\.tools\apache-maven-3.9.9\bin\mvn.cmd spring-boot:run`)*
 
-### 2. Start the React + Vite Frontend (Port 5173)
-```powershell
+### 2. Install the Python dependencies
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS / Linux: source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+### 3. Install the frontend dependencies
+
+```bash
+npm run install:frontend
+```
+
+### 4. Start the backend (port 8000)
+
+```bash
+cd backend
+./mvnw spring-boot:run        # macOS / Linux
+mvnw.cmd spring-boot:run      # Windows
+```
+
+Or, if Maven is on your `PATH`, run `npm run backend` from the repository root.
+The backend starts the Python worker and serves the WebSocket at `/ws/infer`.
+Health check: <http://localhost:8000/health>. MongoDB is optional; if it is down,
+sessions are not saved but inference still runs.
+
+### 5. Start the frontend (port 5173)
+
+```bash
 npm run frontend
 ```
-*(Or `cd frontend && npm install && npm run dev`)*
 
 Open **http://localhost:5173** in your browser.
+
+### 6. Try it with no weights and no dataset
+
+1. Open <http://localhost:5173>.
+2. Set the mode to **Simulator** in the top bar.
+3. Pick a scenario (Highway, Pedestrian Crossing, Lead-Car Brake, School Zone, Rain/Night).
+
+Simulator mode runs fully in the browser. It needs no backend, no GPU, no camera,
+no checkpoint and no dataset.
+
+### Model weights are not in the repository
+
+**Live Camera** and **Video Upload** modes need the trained checkpoint
+`runs/phase1_hybrid_s/best.pt`. That file is large, so it is not committed
+(`*.pt` is ignored by `.gitignore`).
+
+- If the file is missing, the inference worker starts with untrained weights and
+  finds nothing. It then falls back to the pretrained **YOLOv8** model
+  (`yolov8n.pt`, downloaded by Ultralytics on first use).
+- If YOLOv8 also finds nothing, the backend sends simulated frames.
+
+Put the checkpoint here:
+
+```text
+runs/phase1_hybrid_s/best.pt
+```
+
+<!-- TODO(author): paste the checkpoint download link on the next line. -->
+**Checkpoint download link:** _TODO — add link here (not yet published)._
+
+### Run the tests
+
+```bash
+python -m pytest tests/ -v
+```
+
+This smoke test builds the smallest model variant, runs a forward pass on a random
+tensor, and checks that the three data loaders import. It needs no weights and no
+dataset.
+
+---
+
+## Results
+
+Measured on the merged Phase-1 detection set (IDD + KITTI, plus DAWN for the
+weather split). Every cell is **TBD** — no run numbers are stored in this
+repository yet.
+
+### Detection quality and speed
+
+| Variant | Attn layers | Params (M) | mAP@0.5 | mAP@0.5:0.95 | FPS (CPU) | FPS (GPU) |
+|---------|-------------|-----------|---------|--------------|-----------|-----------|
+| Pure CNN baseline (YOLOv8) | 0 | TBD | TBD | TBD | TBD | TBD |
+| CNN baseline (same backbone/head) | 0 | TBD | TBD | TBD | TBD | TBD |
+| Hybrid-N | 1 | TBD | TBD | TBD | TBD | TBD |
+| Hybrid-S | 2 | TBD | TBD | TBD | TBD | TBD |
+| Hybrid-M | 4 | TBD | TBD | TBD | TBD | TBD |
+| RT-DETR baseline | – | TBD | TBD | TBD | TBD | TBD |
+
+### Ablation rows
+
+| Ablation | Setting | mAP@0.5 | Delta vs baseline |
+|----------|---------|---------|-------------------|
+| Transformer neck depth | 0 / 1 / 2 / 4 layers | TBD | TBD |
+| Attention at P4 | on / off | TBD | TBD |
+| Drivable-area head | on / off | TBD | TBD |
+| Weather head | on / off | TBD | TBD |
+| Class-prior bias init | on / off | TBD | TBD |
+| Weather robustness (DAWN, eval only) | clear / rain / fog / snow | TBD | TBD |
+
+### What to measure, and how
+
+| Cell | Command |
+|------|---------|
+| mAP@0.5, mAP@0.5:0.95 | `python scripts/val_phase1.py --weights runs/phase1_hybrid_s/best.pt` (writes per-class table) |
+| Params (M), FPS, latency | `python scripts/run_ablation_study.py` (uses `--fp16` on GPU) |
+| CPU vs GPU FPS | Run the same script twice, once with CUDA hidden |
+| Training curve | `runs/phase1_hybrid_s/metrics.csv` from `scripts/train_phase1.py` |
+
+Run each command on the same machine, batch size 1, 640×640 input, and copy the
+printed values into the tables above. Do not mix CPU and GPU numbers in one column.
 
 ---
 
