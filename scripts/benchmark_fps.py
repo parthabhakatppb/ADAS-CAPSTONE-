@@ -66,7 +66,7 @@ def main():
     state_dict = None
 
     if args.weights:
-        ckpt = torch.load(args.weights, map_location=device)
+        ckpt = torch.load(args.weights, map_location="cpu")
         if isinstance(ckpt, dict):
             state_dict = ckpt.get("model", ckpt.get("state_dict", ckpt))
         else:

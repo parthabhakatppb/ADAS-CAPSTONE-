@@ -70,7 +70,7 @@ def main():
     args = parse_args()
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
-    val_ds = Phase1Dataset(args.data_root, split="val", img_size=args.img_size, augment=False)
+    val_ds = Phase1Dataset(args.data_root, split="val", img_size=args.img_size)
     if len(val_ds) == 0:
         print(f"Warning: No images found in {args.data_root}/images/val!")
         return
